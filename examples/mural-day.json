@@ -1,0 +1,20 @@
+{
+  "period": "HUAI-01",
+  "start": 0,
+  "end": 60,
+  "groups": [
+    {"code": "materials", "label": "材料组"},
+    {"code": "outline", "label": "描线组"}
+  ],
+  "people": [
+    {"person": "P01", "name": "阿青", "groups": ["materials", "outline"]},
+    {"person": "P02", "name": "阿青", "groups": ["materials", "outline"]}
+  ],
+  "tickets": [
+    {"group": "materials", "station": "材料站", "number": "A", "person": "P01", "start": 0, "end": 30},
+    {"group": "outline", "station": "描线站", "number": "B", "person": "P01", "start": 30, "end": 60},
+    {"group": "materials", "station": "材料站", "number": "C", "person": "P02", "start": 15, "end": 25}
+  ],
+  "correction": {"station": "材料站", "number": "A", "start": 0, "end": 40, "editor": "值班员林禾"},
+  "note": "纸本标题的间距按原排版单调整。"
+}
