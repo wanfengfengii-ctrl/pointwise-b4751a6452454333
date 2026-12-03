@@ -15,6 +15,7 @@ def render_receipt(db: sqlite3.Connection, number: str) -> str:
     note_items = ''.join(f'<li>{escape(note.text)}</li>' for note in collected.notes)
     notes = f'<ol>{note_items}</ol>' if note_items else '<p>暂无说明</p>'
     note_action = '/receipts/' + quote(certificate.number, safe='') + '/notes'
+    kit_entry = '/receipts/' + quote(certificate.number, safe='') + '/kits'
     return f'''
     <section><h2>志愿服务工时凭据</h2>
       <p>领取号 {escape(certificate.number)}</p>
@@ -26,6 +27,7 @@ def render_receipt(db: sqlite3.Connection, number: str) -> str:
         <label>附加说明 <textarea name="note" rows="3" required></textarea></label>
         <button>登记说明</button>
       </form>
+      <p style="margin-top:.75rem"><a href="{escape(kit_entry)}">勘误套件工单：选同一领取件的两条说明，排印四态固定装法与动作表 →</a></p>
     </section>
     '''
 

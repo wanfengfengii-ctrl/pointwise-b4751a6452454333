@@ -21,6 +21,11 @@ def _receipt_number(receipt_id: int) -> str:
     return f'HY-{receipt_id:06d}'
 
 
+def receipt_id_of(number: str) -> int | None:
+    """领取号对应的 certificates 主键；格式不合法返回 None。"""
+    return _receipt_id(number)
+
+
 def _receipt_id(number: str) -> int | None:
     suffix = number.removeprefix('HY-')
     if not (6 <= len(suffix) <= 19 and suffix.isascii() and suffix.isdecimal()):

@@ -15,6 +15,16 @@ from attendance.store import AttendanceStore, InvalidTicketKey
 from certificates.lookup import UnknownReceipt
 from certificates.notes import EmptyNote
 from certificates.store import CertificateStore
+from kits.errors import (
+    KitFormError,
+    KitMoveConflict,
+    KitNoPlan,
+    KitSpecError,
+    UnknownKit,
+    UnknownKitNote,
+    UnknownKitReport,
+)
+from kits.store import KitStore
 from review.approval import NoBillableHours, StalePreview
 from review.previews import UnknownParticipant
 from review.store import ReviewStore
@@ -25,7 +35,7 @@ from sessions.lifecycle import PeriodExists, PeriodLedger, UnknownWorkPeriod
 from sessions.periods import InvalidInterval, InvalidPeriod
 from sessions.service import SessionService
 from sessions.stations import InvalidWorkGroup, UnknownWorkGroup, WorkGroup
-from web import intake_pages, receipt_pages, review_pages
+from web import intake_pages, kit_pages, receipt_pages, review_pages
 
 
 SAMPLE_PATH = Path(__file__).resolve().parents[1] / 'examples' / 'mural-day.json'
@@ -40,11 +50,12 @@ class UnknownPage(LookupError):
     pass
 
 
-_NOT_FOUND = (UnknownPage, UnknownParticipant, UnknownReceipt, UnknownTicket, UnknownWorkGroup, UnknownWorkPeriod)
+_NOT_FOUND = (UnknownPage, UnknownParticipant, UnknownReceipt, UnknownTicket, UnknownWorkGroup,
+              UnknownWorkPeriod, UnknownKit, UnknownKitReport, UnknownKitNote)
 _CONFLICT = (ClosedWorkPeriod, CorrectionLocked, NoBillableHours, ParticipantConflict, PeriodExists,
-             StalePreview, TicketConflict)
+             StalePreview, TicketConflict, KitNoPlan, KitMoveConflict)
 _UNPROCESSABLE = (EmptyNote, InvalidInterval, InvalidParticipant, InvalidPeriod, InvalidTicketKey,
-                  InvalidWorkGroup, MissingEditor)
+                  InvalidWorkGroup, MissingEditor, KitFormError, KitSpecError)
 
 
 def connect_database(path: str | Path) -> sqlite3.Connection:
@@ -72,6 +83,7 @@ def initialize_database(path: str | Path) -> None:
         AttendanceStore(db).initialize()
         ReviewStore(db).initialize()
         CertificateStore(db).initialize()
+        KitStore(db).initialize()
 
 
 def load_sample(path: str | Path, document: dict | None = None) -> bool:
@@ -166,6 +178,15 @@ def _return_link(path: str, fields: dict[str, str]) -> tuple[str, str]:
     receipt = re.fullmatch(r'/receipts/(HY-[0-9]+)/notes', path)
     if receipt:
         return '/receipts/' + receipt.group(1), '返回领取页'
+    kit_preview = re.fullmatch(r'/receipts/([^/]+)/kits(?:/preview)?', path)
+    if kit_preview:
+        return '/receipts/' + kit_preview.group(1) + '/kits', '返回勘误套件工单'
+    kit_move = re.fullmatch(r'/kits/([^/]+)/move', path)
+    if kit_move:
+        return '/kits/' + kit_move.group(1), '返回套件现场页'
+    kit_page = re.fullmatch(r'/kits/([^/]+)(?:/print|/state)?', path)
+    if kit_page:
+        return '/kits/' + kit_page.group(1), '返回套件现场页'
     if period and path != '/periods/open':
         query = urlencode({key: fields[key] for key in ('period', 'group', 'station') if key in fields})
         return '/intake?' + query, '返回本场点收台'
@@ -209,18 +230,24 @@ def build_handler(path: str | Path, *, log_requests: bool = True) -> type[BaseHT
                     raise InvalidForm('地址编码无效。') from error
                 fields = self._form() if post else _fields(target.query)
                 with closing(connect_database(db_path)) as db, transaction(db, write=post or route == '/review'):
-                    if post:
-                        location = _post(db, route, fields)
-                    else:
-                        title, body = _get(db, route, fields)
-                if post:
+                    response = kit_pages.dispatch(db, route, fields, post)
+                    if response is None:
+                        if post:
+                            response = kit_pages.KitResponse(
+                                kind='redirect', location=_post(db, route, fields))
+                        else:
+                            title, body = _get(db, route, fields)
+                            response = kit_pages.KitResponse(kind='html', title=title, fragment=body)
+                if response.kind == 'redirect':
                     self.send_response(303)
-                    self.send_header('Location', location)
+                    self.send_header('Location', response.location)
                     self.send_header('Cache-Control', 'no-store')
                     self.send_header('Content-Length', '0')
                     self.end_headers()
+                elif response.kind == 'json':
+                    self._json(200, response.json_text or '')
                 else:
-                    self._html(200, title, body)
+                    self._html(response.status, response.title, response.fragment)
             except InvalidForm as error:
                 self._problem(400, error, route, fields)
             except _NOT_FOUND as error:
@@ -238,6 +265,15 @@ def build_handler(path: str | Path, *, log_requests: bool = True) -> type[BaseHT
             content = _layout(title, fragment).encode('utf-8')
             self.send_response(status)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Content-Length', str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+
+        def _json(self, status: int, text: str):
+            content = text.encode('utf-8')
+            self.send_response(status)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
             self.send_header('Cache-Control', 'no-store')
             self.send_header('Content-Length', str(len(content)))
             self.end_headers()
